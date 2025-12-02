@@ -1,67 +1,75 @@
 const express = require("express");
 const cors = require("cors");
-const mysql = require("mysql2");
+const { Pool } = require("pg");
+
 const app = express();
 
-// 🔥 CORS TOTAL — incluindo preflight automático
-app.use(cors({
-  origin: "*",
-  methods: ["GET", "POST", "OPTIONS"],
-  allowedHeaders: ["Content-Type"]
-}));
-
-// Middleware
+app.use(cors());
 app.use(express.json());
 
-// Conexão MySQL
-const db = mysql.createConnection({
-  host: "localhost",
-  user: "root",
-  password: "",
-  database: "inscricoes_db"
+// CONEXÃO COM POSTGRES - Render
+const pool = new Pool({
+  host: "dpgd4nh84i4d50c73ao0n80a",
+  user: "comuc_db_user",
+  password: "UeD7s6z4e1PTEYcabj69YNsk2rRLjbYx",
+  database: "comuc_db",
+  port: 5432,
+  ssl: { rejectUnauthorized: false }
 });
 
-db.connect(err => {
-  if (err) {
-    console.error("Erro ao conectar ao MySQL:", err);
-    return;
-  }
-  console.log("MySQL conectado!");
-});
+// Teste de conexão
+pool.connect()
+  .then(() => console.log("Postgres conectado!"))
+  .catch(err => console.error("Erro ao conectar ao Postgres:", err));
 
-// 🔥 Resposta ao preflight manual (garantia extra)
-app.options("/api/inscricoes", (req, res) => {
-  res.header("Access-Control-Allow-Origin", "*");
-  res.header("Access-Control-Allow-Methods", "POST, OPTIONS");
-  res.header("Access-Control-Allow-Headers", "Content-Type");
-  return res.sendStatus(200);
-});
 
-// Rota POST da inscrição
-app.post("/api/inscricoes", (req, res) => {
+// =========================
+// ROTAS
+// =========================
+
+// Criar inscrição
+app.post("/api/inscricoes", async (req, res) => {
   const { fullName, email, phone, church, category, observations } = req.body;
 
-  const sql = `
-    INSERT INTO inscricoes (fullName, email, phone, church, category, observations)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `;
-
-  db.query(sql, [fullName, email, phone, church, category, observations], (err, result) => {
-    if (err) {
-      console.error("Erro ao salvar no banco:", err);
-      return res.status(500).json({ error: "Erro ao salvar inscrição" });
-    }
-
-    const qrLink = "https://seu-site.com/";
+  try {
+    const result = await pool.query(
+      `INSERT INTO inscricoes 
+        (fullname, email, phone, church, category, observations, status_pagamento)
+       VALUES ($1, $2, $3, $4, $5, $6, 0)
+       RETURNING id`,
+      [fullName, email, phone, church, category, observations]
+    );
 
     res.json({
       message: "Inscrição salva com sucesso!",
-      qrCodeUrl: qrLink
+      inscricaoId: result.rows[0].id
     });
-  });
+  } catch (err) {
+    console.error("Erro ao salvar:", err);
+    res.status(500).json({ error: "Erro ao salvar inscrição" });
+  }
 });
 
-// Rodar servidor
-app.listen(3000, () => {
-  console.log("Servidor rodando na porta 3000");
+// Confirma pagamento
+app.patch("/api/inscricoes/:id/pagamento", async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    const result = await pool.query(
+      "UPDATE inscricoes SET status_pagamento = 1 WHERE id = $1",
+      [id]
+    );
+
+    if (result.rowCount === 0)
+      return res.status(404).json({ error: "Inscrição não encontrada" });
+
+    res.json({ message: "Pagamento confirmado!" });
+  } catch (err) {
+    console.error("Erro ao atualizar pagamento:", err);
+    res.status(500).json({ error: "Erro ao atualizar pagamento" });
+  }
 });
+
+// Iniciar servidor
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`Rodando na porta ${PORT}`));
