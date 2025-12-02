@@ -1,75 +1,80 @@
-const express = require("express");
-const cors = require("cors");
-const { Pool } = require("pg");
+import express from "express";
+import cors from "cors";
+import pkg from "pg";
+const { Pool } = pkg;
 
 const app = express();
-
 app.use(cors());
 app.use(express.json());
 
-// CONEXÃO COM POSTGRES - Render
+// ============================
+// 🔗 CONEXÃO COM POSTGRES (NEON)
+// ============================
+// ➡️ Substituir pela SUA string do Neon (aba "Connect")
+
 const pool = new Pool({
-  host: "dpgd4nh84i4d50c73ao0n80a",
-  user: "comuc_db_user",
-  password: "UeD7s6z4e1PTEYcabj69YNsk2rRLjbYx",
-  database: "comuc_db",
-  port: 5432,
+  connectionString: "postgresql://neondb_owner:npg_s4mdvEfSZ6gX@ep-winter-field-adx0viqv-pooler.c-2.us-east-1.aws.neon.tech/neondb?sslmode=require",
   ssl: { rejectUnauthorized: false }
 });
 
-// Teste de conexão
+// TESTE DE CONEXÃO
 pool.connect()
-  .then(() => console.log("Postgres conectado!"))
-  .catch(err => console.error("Erro ao conectar ao Postgres:", err));
+  .then(() => console.log("PostgreSQL (Neon) conectado! 🚀"))
+  .catch(err => console.error("Erro ao conectar:", err));
 
 
-// =========================
-// ROTAS
-// =========================
-
-// Criar inscrição
+// ======================================
+// 📌 ROTA PARA CRIAR NOVA INSCRIÇÃO
+// ======================================
 app.post("/api/inscricoes", async (req, res) => {
-  const { fullName, email, phone, church, category, observations } = req.body;
-
   try {
+    const { fullName, email, phone, church, category, observations } = req.body;
+
     const result = await pool.query(
-      `INSERT INTO inscricoes 
-        (fullname, email, phone, church, category, observations, status_pagamento)
-       VALUES ($1, $2, $3, $4, $5, $6, 0)
-       RETURNING id`,
+      `INSERT INTO inscricoes (fullname, email, phone, church, category, observations)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
       [fullName, email, phone, church, category, observations]
     );
 
+    const id = result.rows[0].id;
+
     res.json({
-      message: "Inscrição salva com sucesso!",
-      inscricaoId: result.rows[0].id
+      message: "Inscrição criada!",
+      inscricaoId: id,
+      qrCodeUrl: `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${id}`
     });
+
   } catch (err) {
-    console.error("Erro ao salvar:", err);
+    console.error(err);
     res.status(500).json({ error: "Erro ao salvar inscrição" });
   }
 });
 
-// Confirma pagamento
-app.patch("/api/inscricoes/:id/pagamento", async (req, res) => {
-  const { id } = req.params;
 
+// ======================================
+// 💰 ROTA PATCH — Atualizar Pagamento
+// ======================================
+app.patch("/api/inscricoes/:id/pagamento", async (req, res) => {
   try {
-    const result = await pool.query(
-      "UPDATE inscricoes SET status_pagamento = 1 WHERE id = $1",
-      [id]
+    const { status_pagamento } = req.body;
+    const { id } = req.params;
+
+    await pool.query(
+      `UPDATE inscricoes SET status_pagamento = $1 WHERE id = $2`,
+      [status_pagamento, id]
     );
 
-    if (result.rowCount === 0)
-      return res.status(404).json({ error: "Inscrição não encontrada" });
+    res.json({ message: "Pagamento atualizado!" });
 
-    res.json({ message: "Pagamento confirmado!" });
   } catch (err) {
-    console.error("Erro ao atualizar pagamento:", err);
+    console.error(err);
     res.status(500).json({ error: "Erro ao atualizar pagamento" });
   }
 });
 
-// Iniciar servidor
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Rodando na porta ${PORT}`));
+
+// ======================================
+// 🚀 INICIAR SERVIDOR
+// ======================================
+const port = process.env.PORT || 3000;
+app.listen(port, () => console.log("Servidor rodando na porta " + port));
